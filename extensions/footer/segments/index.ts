@@ -4,6 +4,7 @@ import { modelSegment } from "./model.js";
 import { pathSegment } from "./path.js";
 import { gitSegment } from "./git.js";
 import { tokenInSegment, tokenOutSegment, tokenTotalSegment, cacheReadSegment, cacheWriteSegment } from "./tokens.js";
+import { speedSegment } from "./speed.js";
 import { costSegment } from "./cost.js";
 import { contextPctSegment, contextTotalSegment } from "./context.js";
 import { separatorSegment } from "./separator.js";
@@ -17,6 +18,7 @@ const SEGMENTS = {
   token_in: tokenInSegment,
   token_out: tokenOutSegment,
   token_total: tokenTotalSegment,
+  speed: speedSegment,
   cost: costSegment,
   context_pct: contextPctSegment,
   context_total: contextTotalSegment,

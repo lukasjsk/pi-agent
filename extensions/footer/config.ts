@@ -8,7 +8,7 @@ import type { IconSet } from "./icons.js";
 export const DEFAULT_ROW1_LEFT: StatusLineSegmentId[] = ["pi", "separator", "path", "git"];
 export const DEFAULT_ROW1_RIGHT: StatusLineSegmentId[] = ["context_pct"];
 export const DEFAULT_ROW2_LEFT: StatusLineSegmentId[] = ["model"];
-export const DEFAULT_ROW2_RIGHT: StatusLineSegmentId[] = ["token_total", "separator", "cost"];
+export const DEFAULT_ROW2_RIGHT: StatusLineSegmentId[] = ["token_total", "separator", "speed", "separator", "cost"];
 
 const DEFAULT_SEGMENT_OPTIONS: StatusLineSegmentOptions = {
   path: { mode: "full" },

@@ -89,6 +89,8 @@ function buildSegmentContext(state: FrameState): SegmentContext {
 			cost: state.settled?.cost ?? state.activity?.cost ?? 0,
 		},
 		subagentCosts: {},
+		// The pane shows no throughput: the activity relay carries no timing data.
+		speed: undefined,
 		providerUsage: undefined,
 		isLocalModel: false,
 		usingSubscription: false,

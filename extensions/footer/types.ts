@@ -25,6 +25,7 @@ export type SemanticColor =
   | "contextLabel"
   | "cost"
   | "tokens"
+  | "speed"
   | "separator";
 
 // Color scheme mapping semantic names to actual colors
@@ -39,6 +40,7 @@ export type StatusLineSegmentId =
   | "token_in"
   | "token_out"
   | "token_total"
+  | "speed"
   | "cost"
   | "context_pct"
   | "context_total"
@@ -94,6 +96,14 @@ export interface SubagentCosts {
   [agent: string]: number | undefined;
 }
 
+// Tokens-per-second throughput of the last response (or the live stream),
+// from speed.ts. Generation spans first to last streamed token; prefill spans
+// request start to first token (0 when not measurable).
+export interface ResponseSpeed {
+  generation: number;
+  prefill: number;
+}
+
 // Provider-qualified usage data. Add provider-specific variants here as new
 // usage adapters are introduced.
 export interface GitHubCopilotUsageStatistics {
@@ -112,6 +122,8 @@ export interface SegmentContext {
   sessionId: string | undefined;
   usageStats: UsageStats;
   subagentCosts: SubagentCosts;
+  /** Throughput of the last completed or currently streaming response; local models only. */
+  speed: ResponseSpeed | undefined;
   providerUsage: ProviderUsageStatistics | undefined;
   contextPercent: number;
   contextTokens: number;

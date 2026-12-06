@@ -21,6 +21,7 @@ const DEFAULT_COLORS: ColorScheme = {
   contextLabel: "muted",
   cost: "muted",
   tokens: "muted",
+  speed: "success",
   separator: "#4e4c49",
 };
 

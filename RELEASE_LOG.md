@@ -2,6 +2,16 @@
 
 This log records notable functionality added to this configuration repository. Sections are headed by release dates; no release artifacts are published.
 
+## 2026-12-06
+
+### Added
+
+- The footer shows token throughput for local models: a `speed` segment in the second row (default right side, before the cost) renders `⚡ 99.3 gen · 2026 prefill` — generation tokens per second from first to last streamed token, prefill tokens per second from request start to first token. It updates live while a response streams (a 250 ms refresh driven by `message_update`, stopped at the response's `toolResult`), then holds the finished numbers. The measurement (`extensions/footer/speed.ts`) folds itself into the assistant message's `usage.speed` at `message_end` — the same replacement mechanism pi documents for usage — so the last response's speed survives branch rebuilds after compaction or fork, and is re-read from the branch when the in-memory result is gone. Remote models never show the segment: a cloud round trip measures the provider, not throughput. The model switch is guarded by a provider/model key, so a previous model's speed never follows into a new one. Subagent panes are unaffected (the activity relay carries no timing data). The suite covers the rate math, the event plumbing, persistence, and the segment's rendering.
+
+### Fixed
+
+- The footer's speed segment now shows the real prefill rate on cache-hit turns, and appears at all after a model switch. Two defects: the segment's model lookup built its key from pi's `Model.model` field, which does not exist (the identifier is `Model.id`), so the key never matched the tracker's and the segment rendered as an invisible gap between separators; and the prefill rate divided pi's `usage.input` by the wall-clock time to first token, but on a prompt-cache hit `input` counts only the uncached remainder while the wall clock includes the cached prefix — a rate that matched neither the engine's throughput nor the response's cost. Prefill is now `input + cacheWrite` (pi's parser already excludes cache hits from `input`; a write was computed but not read back) over the time to first token, folded in from the finalized message at `message_end` because llama.cpp reports usage only on the final chunk. Verified against the live server: agent-shaped turns at ~44k context report 1800–2060 tok/s prefill, consistent with the cold-prompt benchmark curve, where the old code reported figures swinging between 65 and 660.
+
 ## 2026-11-23
 
 ### Changed
