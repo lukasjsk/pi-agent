@@ -130,8 +130,8 @@ export default function footer(pi: ExtensionAPI) {
   });
 
   // Drive the live speed display while a response streams. Started on the first
-  // message_update of a run, stopped at message_end; the interval only re-renders
-  // and never measures (measurement happens in the event handlers).
+  // message_update of a run, stopped at the assistant message_end; the interval only
+  // re-renders and never measures (measurement happens in the event handlers).
   pi.on("message_update", (_event: unknown, _ctx: ExtensionContext) => {
     if (liveSpeedTimer) return;
     liveSpeedTimer = setInterval(() => tuiRef?.requestRender(), 250);
@@ -174,25 +174,20 @@ export default function footer(pi: ExtensionAPI) {
 
   // A subagent tool result is committed to the branch only after its tool_result event.
   // Render at message_end, when the completed chain details (including its final step) exist.
-  // Assistant message_end also stops the live speed timer and re-renders with the
-  // finished generation/prefill numbers.
+  // An assistant message_end is also the end of a stream: stop the live speed refresh
+  // and render the finished generation rate. Stopping here rather than at the next tool
+  // result also covers a response that ends with plain text and runs no tool.
   pi.on("message_end", (event, _ctx) => {
     if (event.message.role === "assistant") {
-      tuiRef?.requestRender();
-      return;
-    }
-    if (event.message.role === "toolResult") {
-      // The stream is over: stop the live refresh. Tool results of any kind end
-      // the assistant message they belong to, so this also covers the gap between
-      // a response and its tool runs; subagent results additionally need a render
-      // for their completed chain details.
       if (liveSpeedTimer) {
         clearInterval(liveSpeedTimer);
         liveSpeedTimer = undefined;
       }
-      if (event.message.toolName === "subagent") {
-        tuiRef?.requestRender();
-      }
+      tuiRef?.requestRender();
+      return;
+    }
+    if (event.message.role === "toolResult" && event.message.toolName === "subagent") {
+      tuiRef?.requestRender();
     }
   });
 
@@ -244,29 +239,22 @@ export default function footer(pi: ExtensionAPI) {
 
     const isLocalModel = /localhost|127\.0\.0\.1|::1/.test((ctx.model as any)?.baseUrl ?? "");
 
-    // Speed is only meaningful for a local model: a cloud round trip measures the
-    // provider, not throughput. Live measurement wins while streaming; otherwise the
-    // in-memory last result, else the speed persisted on the newest assistant message
-    // of the post-compaction branch (survives rebuilds and restarts).
+    // Throughput is measured for every model: generation is the rate the user sees,
+    // remote or local. Live measurement wins while streaming; otherwise the in-memory
+    // last result, else the speed persisted on the newest assistant message of the
+    // branch (survives rebuilds and restarts). The segment shows a prefill rate only
+    // when isLocalModel is true, because a remote clock includes the round trip.
     // pi's Model carries `id`, not `model` — the key must match what SpeedTracker
     // builds from message.provider/message.model, or the lookup never hits.
     const activeKey = modelKey({ provider: (ctx.model as any)?.provider, model: (ctx.model as any)?.id });
-    let speed: ResponseSpeed | undefined;
-    if (isLocalModel) {
-      const live = speedTracker.live();
-      if (live) {
-        speed = live;
-      } else {
-        speed = speedTracker.latest(activeKey) ?? undefined;
-        if (!speed) {
-          for (let i = statEntries.length - 1; i >= 0; i--) {
-            const entry = statEntries[i] as { type?: string; message?: { role?: string; provider?: string; model?: string } };
-            if (entry.type !== "message" || entry.message?.role !== "assistant") continue;
-            if (modelKey(entry.message) !== activeKey) continue;
-            speed = speedFromMessage(entry.message as any) ?? undefined;
-            break;
-          }
-        }
+    let speed: ResponseSpeed | undefined = speedTracker.live() ?? speedTracker.latest(activeKey) ?? undefined;
+    if (!speed) {
+      for (let i = statEntries.length - 1; i >= 0; i--) {
+        const entry = statEntries[i] as { type?: string; message?: { role?: string; provider?: string; model?: string } };
+        if (entry.type !== "message" || entry.message?.role !== "assistant") continue;
+        if (modelKey(entry.message) !== activeKey) continue;
+        speed = speedFromMessage(entry.message as any) ?? undefined;
+        break;
       }
     }
 

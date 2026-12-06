@@ -98,3 +98,38 @@ test("re-renders the footer after compaction", async () => {
     globalThis.setInterval = originalSetInterval;
   }
 });
+
+test("stops the live speed refresh at an assistant message_end without a tool result", async () => {
+  const handlers = new Map<string, (event: any, ctx: ExtensionContext) => unknown>();
+  const pi = {
+    on: (event: string, handler: (event: any, ctx: ExtensionContext) => unknown) => {
+      handlers.set(event, handler);
+    },
+  } as unknown as ExtensionAPI;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  let started = 0;
+  let cleared = 0;
+  globalThis.setInterval = ((_callback: () => void) => {
+    started += 1;
+    return 7 as unknown as ReturnType<typeof setInterval>;
+  }) as typeof setInterval;
+  globalThis.clearInterval = ((id: unknown) => {
+    if (id === 7) cleared += 1;
+  }) as typeof clearInterval;
+
+  try {
+    footer(pi);
+    const message = { role: "assistant", usage: { input: 10, output: 0 } };
+    handlers.get("message_update")!({ message }, {} as ExtensionContext);
+    handlers.get("message_update")!({ message }, {} as ExtensionContext);
+    // A plain-text answer runs no tool, so its own message_end must stop the refresh;
+    // waiting for a tool result left the 250 ms render interval running.
+    handlers.get("message_end")!({ message: { ...message, usage: { input: 10, output: 5 } } }, {} as ExtensionContext);
+    assert.equal(started, 1, "one live refresh timer per stream");
+    assert.equal(cleared, 1, "the timer stops when the stream ends");
+  } finally {
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+  }
+});

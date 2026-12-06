@@ -6,10 +6,17 @@
 //                prompt-cache hit costs ~0 ms, so dividing the uncached count by a
 //                wall clock that includes the cached prefix understates the rate;
 //                the uncached count is what the engine actually processed.
-//   generation:  first streamed token -> last streamed token, output tokens only
+//                For a remote model this clock also contains the network round trip
+//                and any provider queueing, so the footer shows prefill only for a
+//                local model.
+//   generation:  first streamed token -> last streamed token, output tokens only.
+//                The wall clock is the rate the user sees, remote or local.
 //
 // While a response streams, `SpeedTracker` measures live from `message_update`
-// events. At `message_end` it folds the finished numbers into the completed
+// events. Those events carry cumulative usage only for providers that report it per
+// chunk (llama.cpp does); OpenAI-style gateways attach usage to the final chunk
+// alone, so the live rate counts content deltas and the finalized usage replaces
+// that estimate at `message_end`. At `message_end` it folds the finished numbers into the completed
 // assistant message's persisted record (`usage.speed`), written the same way an
 // extension replaces usage (docs: message_end handlers may return `{ message }`).
 // Re-renders — including branch rebuilds after compaction or fork — find the
@@ -54,7 +61,9 @@ interface InFlight {
   firstTokenMs?: number;
   lastTokenMs?: number;
   outputTokens: number;
-  /** Uncached prompt tokens: input + cacheRead - cacheWrite, the work the engine did. */
+  /** Content deltas seen so far: the only output count before a final usage chunk. */
+  streamedTokens?: number;
+  /** Uncached prompt tokens: input + cacheWrite, the work the engine did. */
   uncachedInputTokens: number;
 }
 
@@ -74,16 +83,23 @@ export function modelKey(message: { provider?: string; model?: string } | undefi
   return message ? `${message.provider ?? "?"}/${message.model ?? "?"}` : "?";
 }
 
-/** Stream-event types that mean "a token arrived". Tool-call argument deltas count. */
-const TOKEN_EVENT_TYPES = new Set(["start", "text_delta", "thinking_delta", "toolcall_delta"]);
+/**
+ * Stream-event types that carry response content. Tool-call argument deltas count.
+ * `start` opens the stream and is not a token: counting it would date the first
+ * token to the HTTP response headers, before any content exists.
+ */
+const TOKEN_EVENT_TYPES = new Set(["text_delta", "thinking_delta", "toolcall_delta"]);
 
 /** Finalize an in-flight measurement. Null when it cannot yield a generation rate. */
 export function computeSpeed(f: InFlight): ResponseSpeed | null {
   if (f.firstTokenMs === undefined || f.lastTokenMs === undefined) return null;
-  if (f.outputTokens <= 0) return null;
+  // The finalized usage is authoritative; the delta count is the fallback for a
+  // gateway that reports no usage at all.
+  const tokens = f.outputTokens > 0 ? f.outputTokens : (f.streamedTokens ?? 0);
+  if (tokens <= 0) return null;
   const genMs = f.lastTokenMs - f.firstTokenMs;
   if (genMs <= 0) return null;
-  const generation = (f.outputTokens * 1000) / genMs;
+  const generation = (tokens * 1000) / genMs;
   let prefill = 0;
   if (f.uncachedInputTokens > 0 && f.firstTokenMs > f.startMs) {
     prefill = (f.uncachedInputTokens * 1000) / (f.firstTokenMs - f.startMs);
@@ -93,10 +109,15 @@ export function computeSpeed(f: InFlight): ResponseSpeed | null {
 
 /** The live speed of an in-flight measurement, for footer renders during streaming. */
 export function liveSpeed(f: InFlight | null, nowMs: number): ResponseSpeed | null {
-  if (!f || f.firstTokenMs === undefined || f.outputTokens <= 0) return null;
+  if (!f || f.firstTokenMs === undefined) return null;
+  // Until a usage chunk arrives (OpenAI-style providers send one at the end),
+  // the delta count is the only progress signal. Usage wins once it is larger:
+  // it is exact, the delta count only bounds the token count from below.
+  const tokens = Math.max(f.outputTokens ?? 0, f.streamedTokens ?? 0);
+  if (tokens <= 0) return null;
   const genMs = nowMs - f.firstTokenMs;
   if (genMs <= 0) return null;
-  return { generation: (f.outputTokens * 1000) / genMs, prefill: 0 };
+  return { generation: (tokens * 1000) / genMs, prefill: 0 };
 }
 
 /** Read the speed off a persisted assistant message (branch entry or message_end event). */
@@ -128,6 +149,7 @@ export class SpeedTracker {
       key: modelKey(message),
       startMs: this.#now(),
       outputTokens: message.usage?.output ?? 0,
+      streamedTokens: 0,
       uncachedInputTokens: uncachedPromptTokens(message.usage),
     };
   }
@@ -144,6 +166,7 @@ export class SpeedTracker {
       const now = this.#now();
       f.firstTokenMs ??= now;
       f.lastTokenMs = now;
+      f.streamedTokens = (f.streamedTokens ?? 0) + 1;
     }
   }
 

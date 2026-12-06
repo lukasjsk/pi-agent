@@ -60,6 +60,16 @@ test("liveSpeed: tracks elapsed time since the first token", () => {
   assert.equal(liveSpeed(null, 3000), null);
 });
 
+test("liveSpeed: falls back to content deltas when usage arrives only at the end", () => {
+  // OpenAI-style gateways (this repo's opencode-go provider included) attach usage to
+  // the final stream chunk only, so a usage-based live rate would stay hidden for the
+  // whole response. The delta count is the progress signal there.
+  const inFlight = { key: "p/m", startMs: 0, firstTokenMs: 1000, outputTokens: 0, streamedTokens: 200, uncachedInputTokens: 0 };
+  assert.equal(liveSpeed(inFlight, 3000)?.generation, 100);
+  // A usage count wins once it is larger: it is exact, the deltas only bound it.
+  assert.equal(liveSpeed({ ...inFlight, outputTokens: 400 }, 3000)?.generation, 200);
+});
+
 test("uncachedPromptTokens: input already excludes cache hits; writes count", () => {
   // pi's parser computes input = prompt - cached - written, so cacheRead must NOT
   // be added back (that double-counted the cached prefix and was the bug).
@@ -79,16 +89,17 @@ test("tracker: a cache-hit turn measures prefill over the uncached tokens only",
   const { tracker, advance } = fakeClockTracker();
   const message = assistant({ usage: { input: 0, output: 0 } }); // message_start: usage unknown yet
   tracker.start(message as any);
-  advance(1000); // engine processed 2000 uncached tokens in this second -> 2000 tok/s
-  tracker.update({ type: "start", message: message as any });
-  advance(500);
+  advance(1000); // engine processed 2000 uncached tokens in that second -> 2000 tok/s
+  tracker.update({ type: "start", message: message as any }); // headers only, no content yet
   // Final usage chunk (pi maps it onto the partial before message_end fires).
   const finalMessage = { ...message, usage: { input: 2000, cacheWrite: 0, output: 50 } };
-  tracker.update({ type: "text_delta", message: finalMessage as any });
-  // While streaming, usage is still zero: live shows generation only.
+  tracker.update({ type: "text_delta", message: finalMessage as any }); // first token at 1000ms
+  advance(100);
+  // Live renders never report prefill: the finalized usage is not in yet.
   assert.equal(tracker.live()?.prefill, 0);
-  // message_end: finish() folds in the finalized usage. The clock is 1500ms after
-  // start; first token was at 1000ms -> 2000 uncached / 1.0s = 2000.
+  tracker.update({ type: "text_delta", message: finalMessage as any }); // last token at 1100ms
+  // message_end: finish() folds in the finalized usage. 2000 uncached tokens over the
+  // 1.0s to the first token -> 2000 tok/s.
   const persisted = tracker.finish(finalMessage as any);
   assert.ok(persisted && Math.abs(persisted.prefill - 2000) < 1e-9, `prefill ${persisted?.prefill}`);
 });
@@ -112,6 +123,39 @@ test("tracker: a streamed response yields generation and prefill, then persists 
   // The same speed is readable back off the message record.
   const read = speedFromMessage({ ...message, usage: { ...message.usage, speed: persisted! } } as any);
   assert.equal(read?.generation, persisted!.generation);
+});
+
+test("tracker: the stream-open event is not a token", () => {
+  // `start` means the HTTP response opened, which for a remote model is the round
+  // trip, not the first token. Dating firstTokenMs to it would report prefill over
+  // the network latency and generation from before any content existed.
+  const { tracker, advance } = fakeClockTracker();
+  tracker.start(assistant() as any);
+  tracker.update({ type: "start" });
+  advance(100);
+  assert.equal(tracker.live(), null);
+});
+
+test("tracker: a stream without usage measures live from deltas and finalizes on usage", () => {
+  const { tracker, advance } = fakeClockTracker();
+  const message = assistant({ usage: { input: 1000, output: 0 } });
+  tracker.start(message as any);
+  advance(500);
+  tracker.update({ type: "start", message: message as any });
+  advance(1000);
+  // 100 deltas over the next second, with no usage on any of them.
+  for (let i = 0; i < 100; i++) {
+    tracker.update({ type: "text_delta", message: message as any });
+    advance(10);
+  }
+  const live = tracker.live();
+  assert.ok(live && Math.abs(live.generation - 100) < 1e-9, `live ${live?.generation}`);
+
+  // The finalized usage replaces the delta estimate: 120 tokens over the 990ms
+  // between the first and last delta.
+  const persisted = tracker.finish({ ...message, usage: { input: 1000, output: 120 } } as any);
+  assert.ok(persisted && Math.abs(persisted.generation - (120 * 1000) / 990) < 1e-9, `gen ${persisted?.generation}`);
+  assert.ok((persisted?.prefill ?? 0) > 0, "prefill should still be measured");
 });
 
 test("tracker: non-assistant messages and errors never produce a speed", () => {

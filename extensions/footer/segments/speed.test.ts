@@ -46,3 +46,11 @@ test("speed segment shows generation and prefill with their rates", () => {
   // Prefill rounds to whole tokens per second.
   assert.equal(stripAnsi(speedSegment.render({ ...baseContext, speed: { generation: 99.3, prefill: 2026.4 } }).content), "⚡ 99.3 gen · 2026 prefill");
 });
+
+test("speed segment shows generation but no prefill for a remote model", () => {
+  // Over a network the prefill clock includes the round trip and provider queueing,
+  // so the rate would describe the link, not the engine.
+  const remote = speedSegment.render({ ...baseContext, isLocalModel: false, speed: { generation: 55.24, prefill: 3120 } });
+  assert.equal(remote.visible, true);
+  assert.equal(stripAnsi(remote.content), "⚡ 55.2 gen");
+});

@@ -98,7 +98,8 @@ export interface SubagentCosts {
 
 // Tokens-per-second throughput of the last response (or the live stream),
 // from speed.ts. Generation spans first to last streamed token; prefill spans
-// request start to first token (0 when not measurable).
+// request start to first token (0 when not measurable). The segment shows
+// prefill only for a local model, where the clock excludes the network.
 export interface ResponseSpeed {
   generation: number;
   prefill: number;
@@ -122,7 +123,7 @@ export interface SegmentContext {
   sessionId: string | undefined;
   usageStats: UsageStats;
   subagentCosts: SubagentCosts;
-  /** Throughput of the last completed or currently streaming response; local models only. */
+  /** Throughput of the last completed or currently streaming response. */
   speed: ResponseSpeed | undefined;
   providerUsage: ProviderUsageStatistics | undefined;
   contextPercent: number;
