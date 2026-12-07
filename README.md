@@ -8,6 +8,7 @@ Reusable configuration artifacts for [Pi](https://github.com/badlogic/pi-mono), 
 | --- | --- |
 | [`extensions/subagents/`](extensions/subagents) | A `subagent` tool that lets the orchestrator delegate work to isolated, ephemeral child sessions. Ships bundled `worker` (implementation), `scout` (read-only exploration, with injected `git_history`/`git_show` tools), and `researcher` (live-web research via injected `firecrawl_*` tools, no `bash`) agent definitions with per-agent model fallback configured in `~/.pi/agent/subagents.json`, structured reports, a concurrency cap with queueing, and Esc cancellation. Inside the Herdr TUI or the Herdr desktop app, each spawn also opens a display-only pane mirror of the child run. Children are leaves — no subagent tool is injected into any child. Users can override or add agent definitions in `~/.pi/agent/agents/*.md`. Spec: [`SUBAGENTS_EXTENSION.md`](SUBAGENTS_EXTENSION.md). |
 | [`AGENTS.md`](AGENTS.md) | Project instructions for agents that work in this repository: prefer ASD-STE100 Simplified Technical English for agent-facing text, with the conditions that call for it and the cases where it does not apply. |
+| [`APPEND_SYSTEM.md`](APPEND_SYSTEM.md) | A user-level addendum to Pi's system prompt. It steers `codemode` toward the call shapes where a script pays off: multi-probe bash sweeps, turns that read 3 or more files, and log or dump scanning. See [System prompt addendum](#system-prompt-addendum). |
 | [`GLOSSARY.md`](GLOSSARY.md) | The domain language (ubiquitous-language glossary) for the subagents extension: orchestrator, subagent, worker, scout, researcher, and the other terms the extension's docs and source comments cite. Named for the convention the Matt Pocock skills read (`GLOSSARY.md`, or `GLOSSARY-MAP.md` in a multi-context repo). |
 | [`extensions/footer/`](extensions/footer) | A configurable two-row status footer with model, usage, context, Git, Copilot quota, and other display segments. Its `speed` segment shows response throughput ([`extensions/footer/speed.ts`](extensions/footer/speed.ts)): the generation rate for every model, plus a prefill rate for local models, where the clock excludes the network. It updates live while a response streams, then holds the finished rate. |
 | [`extensions/cc-ui/`](extensions/cc-ui) | A Claude Code style UI: grouped one-line tool calls, syntax-highlighted edit/write diffs, an activity spinner, collapsible thinking (`Thought for Xs`), colors derived from the terminal theme, and `❯` markers on past prompts and the input line. Ported from [FammasMaz/pi-cc-tools](https://github.com/FammasMaz/pi-cc-tools) (MIT) after a security review; see its [README](extensions/cc-ui/README.md) for provenance, the audit, and the `/cc-tools`, `/cc-theme`, `/cc-spinner` commands. |
@@ -44,9 +45,16 @@ for category in agents extensions prompts themes skills; do
     ln -s "$source" "$target"
   done
 done
+
+# Single-file resource at the repository root.
+addendum="$HOME/.pi/agent/APPEND_SYSTEM.md"
+if [ -e "$addendum" ] && [ ! -L "$addendum" ]; then
+  mv "$addendum" "$addendum.bak"
+fi
+ln -sfn "$repo_root/APPEND_SYSTEM.md" "$addendum"
 ```
 
-> The command replaces only same-named resources from this repository (for example, `extensions/footer`), not the whole Pi resource directory. Back up local changes to those same-named resources first.
+> The command replaces only same-named resources from this repository (for example, `extensions/footer`), not the whole Pi resource directory. Back up local changes to those same-named resources first. An existing `~/.pi/agent/APPEND_SYSTEM.md` file is moved to `APPEND_SYSTEM.md.bak` before the link is made.
 
 Restart Pi after installing or changing extensions. Select the theme with Pi's theme picker.
 
@@ -57,6 +65,28 @@ The [`extensions/cc-ui/`](extensions/cc-ui) extension has npm dependencies (`dif
 ```
 
 Its `node_modules/` is git-ignored; the symlinks above make the extension visible to Pi, and Pi's jiti loader resolves the dependencies from the extension's own `node_modules/`.
+
+### System prompt addendum
+
+[`APPEND_SYSTEM.md`](APPEND_SYSTEM.md) is a single file, so the install script links it separately:
+
+```bash
+ln -sfn "$repo_root/APPEND_SYSTEM.md" "$HOME/.pi/agent/APPEND_SYSTEM.md"
+```
+
+Pi reads this file into the `<addendum>` section of the system prompt, after the rules and before the project context files. Run `/reload` after a change. A project `.pi/APPEND_SYSTEM.md` takes precedence over this file; Pi does not combine the two.
+
+The file has one purpose: tell the model when to write a `codemode` script instead of separate tool calls. Each instruction matches a shape that wastes context in measured session logs:
+
+| Shape | Why it wastes context |
+| --- | --- |
+| One bash command chains 2 or more probes for one question | The largest single source. The model already batches this way, with `printf` markers round 2k+ token dumps. |
+| One turn reads 3 or more files | 24% of measured turns. Each file arrives whole when one section was needed. |
+| A log, dump, or JSON output is scanned for errors or fields | The scan starts after the full output is already in context. |
+
+The file also names the cases where a script is wrong: one call, or a step that needs your judgement before the next argument exists. Without that, a nudge like this produces scripts around single calls, which cost more than the calls they replace.
+
+No measurement of the effect ships here. To check it, count the calls and the size of tool output in your own sessions before and after.
 
 ### Per-agent model config (optional)
 

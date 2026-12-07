@@ -2,6 +2,16 @@
 
 This log records notable functionality added to this configuration repository. Sections are headed by release dates; no release artifacts are published.
 
+## 2026-12-07
+
+### Added
+
+- [`APPEND_SYSTEM.md`](APPEND_SYSTEM.md) at the repository root ships a user-level system prompt addendum that steers `codemode` toward the three call shapes where a script pays off: one bash command that chains two or more probes for a single question, one turn that reads three or more files, and a log, dump, or JSON output scanned for errors or fields. The reason is measured, not stylistic. In the local session logs, 983 tool calls with 2000+ token output carried 52% of all tool output, and the largest source was one bash command running `find`, `rg`, `ls`, `git`, or `gh` behind `printf` section markers — the same work a script can filter before it enters context, where a scan now begins only after the full dump has arrived. The addendum also names the cases where a script is wrong, one call, or a step whose argument needs judgement after the previous result, because a nudge without limits produced single-call scripts in 16 of the 58 observed `codemode` calls. The text follows ASD-STE100, keeps one instruction per sentence, and carries no instruction that fails to change behavior; the install links it to `~/.pi/agent/APPEND_SYSTEM.md`, where Pi renders it as the `<addendum>` section, after the rules and before the project context files.
+
+### Changed
+
+- The install script now links `APPEND_SYSTEM.md` into `~/.pi/agent` and moves an existing real file to `APPEND_SYSTEM.md.bak` before it does. The addendum is a single file rather than a resource directory, so the per-category loop never reached it, and a fresh install left the prompt unchanged. That one path is also the prompt file a user is most likely to have edited by hand, so the link is made only after the existing content is saved.
+
 ## 2026-12-06
 
 ### Added
